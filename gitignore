@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+
+# R / RStudio
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+
+# Knitted and temporary files
+*.log
+*.aux
+*.out
+*.toc
+*.synctex.gz
+*_cache/
+*_files/
+
+# OS / editor junk
+.vscode/
+.idea/

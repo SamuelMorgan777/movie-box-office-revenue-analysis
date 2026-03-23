@@ -1,0 +1,263 @@
+---
+title: 'Final Project: Movie Gross Revenue'
+author: "Debasis Pani and Samuel Morgan"
+date: "2026-03-04"
+output:
+  word_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(stringr)
+library(car)
+library(broom)
+```
+
+# Movie Box Office Revenue Analysis
+
+## Introduction & Research Question
+
+A successful business is built over time through well-informed decision making. In the film industry, studios invest substantial resources into producing and marketing movies, and understanding the factors associated with higher box office revenue is an important part of that decision process. Many characteristics of a film could potentially influence its financial performance, including genre, runtime, audience certification, popularity, and ratings.
+
+For example, some genres may attract larger audiences than others, and movies with broader audience certifications may appeal to more viewers. Similarly, characteristics such as runtime or popularity may also play a role in determining how much revenue a film generates. Identifying which characteristics are associated with higher box office revenue can help provide insight into patterns within the film industry.
+
+In this project, we explore the relationship between several movie characteristics and box office revenue using statistical analysis. Specifically, we address the following research question:
+
+Which movie characteristics (IMDb rating, runtime, genre, certification, and popularity) are associated with higher box office revenue?
+
+## Data Source and Variable Definitions
+
+The data used in this analysis comes from the 
+[IMDb Movies Dataset on Kaggle](https://www.kaggle.com/datasets/rajugc/imdb-movies-dataset-based-on-genre/data). 
+This data set contains movie information such as release year, run-time, genre, audience certification, ratings, number of votes, and box office revenue.
+
+The dataset used in this analysis was pre-processed prior to the analysis stage. Data cleaning steps included combining multiple CSV files by genre, removing duplicate records, handling missing values, and converting variables to appropriate numeric formats where necessary. Some variables were removed from the analysis due to insufficient sample sizes or limited relevance to the research question, including director, director ID, star, and star ID.
+
+The final cleaned data set contains **24,976 movies and 21 variables** (treating separate certifications and genres as their own variable) that describe various movie characteristics and revenue outcomes.
+
+```{r echo=FALSE}
+movies <- read.csv("movies_clean.csv")
+
+cat("Variables:\n")
+str(movies)
+
+cat("\n\n")
+
+cat("Data Summary:\n")
+summary(movies)
+```
+
+## Statistical Method applied: Multiple Linear Regression
+
+Our analysis focuses on one response variable and several predictor variables. We aim to examine how these predictor variables are associated with variation in the response variable. Because we are modeling the relationship between a continuous response variable and multiple predictors simultaneously, multiple linear regression is an appropriate statistical method for this analysis.
+
+Multiple Linear Regression:
+$$
+Y_i = \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} + \cdots + \beta_p X_{pi} + \epsilon_i
+$$
+where $Y_i$ represents the response variable for observation $i$, $\beta_0$ is the intercept, $X_1i$ through $X_pi$ are the predictor variables, and $\beta_1$ through $\beta_p$ represent the coefficients associated with each predictor. Each coefficient represents the expected change in the response variable for a one-unit increase in the corresponding predictor variable, holding all other variables constant. The term $epsilon_i$ represents the random error component, capturing variability in the response that is not explained by the predictors.
+
+In this analysis, the response variable is box office revenue, and the predictor variables include IMDb rating, runtime, movie popularity (number of votes), release year, genre, and movie certification.
+
+## Distribution of Revenue and Votes
+
+Box office revenue and the number of IMDb votes exhibit strong right-skewed distributions, with a small number of movies receiving extremely large values.
+
+```{r}
+
+ggplot(movies, aes(x = gross)) +
+  geom_histogram(bins = 60, fill = "steelblue", color = "white") +
+  coord_cartesian(xlim = c(0, 200000000)) +
+  labs(
+    title = "Distribution of Box Office Revenue",
+    x = "Gross Revenue ($)",
+    y = "Count"
+  )
+
+ggplot(movies, aes(x = votes)) +
+  geom_histogram(bins = 60, fill = "steelblue", color = "white") +
+  coord_cartesian(xlim = c(0, 200000)) +
+  labs(
+    title = "Distribution of IMDb Votes",
+    x = "Number of Votes",
+    y = "Count"
+  )
+
+```
+
+To reduce skewness and stabilize variance, these variables were transformed using the natural logarithm. Log-transforming these variables produces distributions that are closer to normal and improves the validity of regression assumptions. Additionally, the transformation allows multiplicative relationships between variables to be modeled as linear relationships, which is more appropriate for multiple linear regression.
+
+```{r}
+
+movies$log_gross <- log(movies$gross)
+movies$log_votes <- log(movies$votes)
+
+ggplot(movies, aes(x = log_gross)) +
+  geom_histogram(bins = 50, fill = "steelblue", color = "white") +
+  labs(
+    title = "Distribution of Log Box Office Revenue",
+    x = "Log(Box Office Revenue)",
+    y = "Count"
+  )
+
+ggplot(movies, aes(x = log_votes)) +
+  geom_histogram(bins = 50, fill = "steelblue", color = "white") +
+  labs(
+    title = "Distribution of Log IMDb Votes",
+    x = "Log(Number of IMDb Votes)",
+    y = "Count"
+  )
+
+```
+
+The regression model used in this analysis can therefore be written as:
+$$
+\log(\text{Revenue}_i) =
+\beta_0 +
+\beta_1(\text{Rating}_i) +
+\beta_2(\text{Runtime}_i) +
+\beta_3(\log(\text{Votes}_i)) +
+\beta_4(\text{Year}_i) +
+\beta_5(\text{Genre}_i) +
+\beta_6(\text{Certification}_i) +
+\epsilon_i
+$$
+
+## Multiple Linear Regression Applied to Movie Data
+
+To estimate the regression coefficients and evaluate their statistical significance, we fit a multiple linear regression model in R using the `lm()` function. In general, the function takes the form `lm(response ~ predictors, data = ...)`, where the response variable is modeled as a function of several predictor variables.
+
+In this analysis, the fitted model is:
+```{r}
+model <- lm(
+log_gross ~ rating + runtime + log_votes + year +
+genre_clean + certificate_clean,
+data = movies
+)
+```
+
+## Model Diagnostics and Assumptions
+
+Before interpreting the regression results, we evaluate whether the assumptions of multiple linear regression are reasonably satisfied. In particular, we assess linearity, constant variance of the residuals, and approximate normality of the errors using standard regression diagnostic plots.
+
+```{r}
+diagnostics <- data.frame(
+  fitted = fitted(model),
+  residuals = resid(model),
+  std_residuals = rstandard(model)
+)
+```
+
+To assess linearity and constant variance of the residuals, we plotted the Residuals vs Fitted Values:
+```{r}
+ggplot(diagnostics, aes(x = fitted, y = residuals)) +
+  geom_point(alpha = 0.4, color = "steelblue") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    title = "Residuals vs Fitted Values",
+    x = "Fitted Values",
+    y = "Residuals"
+  ) +
+  theme_minimal()
+```
+The residuals appear roughly centered around zero, suggesting that the linear model specification is reasonable. While there is some variation in the spread of the residuals, no strong systematic pattern is evident. This indicates that the assumption of constant variance (homoscedasticity) is reasonably satisfied.
+
+To assess the normality assumption of the regression errors (i.e. $\epsilon_i \sim N(0, \sigma^2)$) we used a Normal Q-Q Plot:
+```{r}
+ggplot(diagnostics, aes(sample = residuals)) +
+  stat_qq(color = "steelblue") +
+  stat_qq_line(color = "red") +
+  labs(
+    title = "Normal Q-Q Plot of Residuals"
+  ) +
+  theme_minimal()
+```
+The residuals follow the reference line closely in the center of the distribution, with some deviation in the tails. This suggests that the residuals are approximately normally distributed, with minor departures in the extreme values. Given the large sample size (over 25,000 observations), these small deviations from normality are not unexpected and do not meaningfully affect the validity of the regression analysis.
+
+## Results and Interpretation
+
+Our Multiple Regression Analysis yields: 
+```{r}
+summary(model)
+```
+
+The residual standard error (RSE) of the model is 1.895, which represents the typical deviation between the observed and predicted values of log box office revenue. Because the response variable was log-transformed, this value represents prediction error on the log revenue scale.
+
+The model explains a substantial portion of the variation in revenue outcomes. The Multiple $R^2$ value of 0.5995 indicates that approximately 60% of the variation in log box office revenue is explained by the predictor variables included in the model. The Adjusted $R^2$ value of 0.5991 is nearly identical, indicating that the included predictors contribute meaningful explanatory power and that the model is not artificially inflated by unnecessary variables.
+
+The F-statistic for the overall regression model is 1778, which evaluates whether the predictors collectively explain variation in the response variable. The associated p-value ($p < 2.2 \times 10^{-16}$) is extremely small, allowing us to reject the null hypothesis that all regression coefficients are equal to zero.
+
+Taken together, these results indicate that the regression model explains a statistically significant portion of the variation in box office revenue. The included movie characteristics—such as rating, run-time, popularity, release year, genre, and certification—collectively explain a substantial portion of the differences in movie revenue outcomes.
+
+While the model as a whole is statistically significant, several predictor variables have p-values greater than 0.05 and therefore are not considered statistically significant at the 5% level. Ultimately, twelve of the twenty-one predictors have p-values less than 0.05, indicating that they are significantly associated with variation in box office revenue.  
+
+Specifically, the coefficient plot below illustrates the degree of association for each statistically significant predictor variable on log box office revenue, along with 95% confidence intervals for each coefficient.
+```{r warning=FALSE}
+coef_df <- tidy(model, conf.int = TRUE)
+
+coef_df %>%
+  filter(term != "(Intercept)", p.value < 0.05) %>%
+  ggplot(aes(x = estimate, y = reorder(term, abs(estimate)))) +
+  geom_point(color = "steelblue", size = 3) +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high), height = 0.2) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(
+    title = "Statistically Significant Associations Between Movie Characteristics and Revenue",
+    x = "Coefficient Estimate (with 95% Confidence Interval)",
+    y = "Predictor Variables"
+  ) +
+  theme_minimal()
+```
+Predictors whose confidence intervals lie entirely to the right of zero are associated with higher box office revenue, while predictors whose intervals lie entirely to the left of zero are associated with lower revenue, holding all other variables constant. 
+
+From the plot, we observe that movie certifications such as G and PG, as well as popularity (log votes) and the Animation genre, are positively associated with higher box office revenue. In contrast, genres such as Crime, Drama, and Horror, along with the Unrated certification and IMDb rating, appear to be associated with lower revenue.
+
+Overall, the coefficient plot provides a visual summary of how different movie characteristics are associated with variation in box office revenue while accounting for the influence of the other predictors in the model.
+
+## Limitations
+
+While this analysis provides useful insights into the factors associated with box office revenue, several limitations should be acknowledged.
+
+First, the dataset is observational rather than experimental. As a result, the regression analysis identifies statistical associations between predictor variables and box office revenue, but it cannot establish causal relationships. To make causal claims, a controlled experimental design or stronger causal identification methods would be required.
+
+Second, the distributions of box office revenue and IMDb vote counts were highly right-skewed. This issue was addressed by applying logarithmic transformations to these variables, which improved the distributional properties and helped satisfy the assumptions of linear regression. However, such transformations can make interpretation less intuitive because the model estimates effects on the logarithmic scale rather than the original revenue scale.
+
+Finally, the dataset may contain an uneven representation of movie genres. Some genres appear far more frequently than others, which may influence the estimated coefficients and reduce the reliability of estimates for less common genres.
+
+```{r}
+movies %>%
+  count(genre_clean, sort = TRUE)
+```
+Future analyses could benefit from incorporating additional data sets or alternative model specifications to further evaluate the robustness of these findings.
+
+## Conclusion
+
+In conclusion, this analysis identifies twelve statistically significant predictor variables that are associated with box office revenue.
+
+Several variables show a positive association with revenue. In particular, the certifications G and PG, the number of IMDb votes, and the Animation genre are associated with higher box office revenue. This is consistent with expectations, as G and PG films are accessible to broader audiences, and a higher number of IMDb votes reflects greater audience engagement and popularity. Animated films often share these characteristics.
+
+Other variables show associations close to zero, indicating little relationship with box office revenue in this model. For example, run-time, release year, and the Comedy genre have coefficients close to zero, suggesting that variation in these characteristics does not strongly influence revenue when other variables are held constant.
+
+Finally, several predictors show a negative association with revenue. These include the genres Horror, Drama, and Crime, as well as movies with an Unrated certification and higher IMDb ratings. The negative association for Unrated films is expected, as such films typically receive limited theatrical distribution and exposure. The negative association between IMDb rating and revenue may reflect differences between popularity and perceived quality. Highly rated films are often independent, niche, or critically acclaimed productions that appeal to smaller audiences, whereas blockbuster films may attract large audiences even with more moderate ratings.
+
+Overall, the results suggest that audience reach and popularity play an important role in box office success, while certain film characteristics and niche genres may be associated with lower revenue outcomes.
+
+These findings provide insight into the characteristics that are associated with movie revenue and illustrate how statistical modeling can be used to identify patterns within large observational datasets.
+
+## References
+
+Fox, J., & Weisberg, S. (2019). *car: Companion to applied regression* (R package version 3.1-2). Comprehensive R Archive Network (CRAN). https://CRAN.R-project.org/package=car
+
+Rajugc. (n.d.). *IMDb movies dataset based on genre* [Data set]. Kaggle. https://www.kaggle.com/datasets/rajugc/imdb-movies-dataset-based-on-genre
+
+Robinson, D., Hayes, A., Couch, S., & others. (2024). *broom: Convert statistical objects into tidy tibbles* (R package). CRAN. https://CRAN.R-project.org/package=broom
+
+Wickham, H. (2016). *ggplot2: Elegant graphics for data analysis*. Springer.
+
+Wickham, H. (2023). *stringr: Simple, consistent wrappers for common string operations* (R package version 1.5.1). Comprehensive R Archive Network (CRAN). https://CRAN.R-project.org/package=stringr
+
+Wickham, H., Averick, M., Bryan, J., et al. (2019). *Welcome to the tidyverse*. Journal of Open Source Software, 4(43), 1686.
+
+Xie, Y. (2023). *knitr: A general-purpose package for dynamic report generation in R*. Comprehensive R Archive Network (CRAN). https://CRAN.R-project.org/package=knitr
